@@ -9,7 +9,15 @@
 <meta property="og:description" content="A little surprise, just for you.">
 <title>A Birthday Bloom</title>
 <link rel="stylesheet" href="style.css">
-</head>
+<style>
+ #goodnight{margin:24px auto 0;text-align:center;font:18px/1.9 Arial;color:#702e42;border-top:1px solid #b5706944;padding-top:18px}
+ #goodnight svg{display:block;width:min(210px,82%);margin:8px auto 0}
+ #goodnight path{stroke-dasharray:1;stroke-dashoffset:1}
+ #goodnight.signed path{animation:autograph 2.3s ease-in-out forwards}
+ #goodnight.signed path+path{animation-duration:.8s;animation-delay:2.15s}
+ @keyframes autograph{to{stroke-dashoffset:0}}
+ @media(prefers-reduced-motion:reduce){#goodnight path{stroke-dashoffset:0;animation:none!important}}
+ </style></head>
 <body>
 <main id="composer" class="composer" hidden>
   <div class="editor">
@@ -74,6 +82,15 @@
       <p id="letter-text" dir="auto" class="letter-text" aria-hidden="true"></p>
       <p id="accessible-letter" class="sr-only"></p>
       <p id="letter-signature" class="letter-signature" dir="auto"></p>
+      <footer id="goodnight" hidden dir="rtl">
+        <p>خدي وقتك يا منون، أنا مبسوط إنك وصلتي لهنا أصلًا 🤍</p>
+        <svg viewBox="0 0 260 96" role="img" aria-label="Marwan" fill="none" stroke="#863149" stroke-linecap="round" stroke-linejoin="round">
+          <g transform="rotate(-5 130 48)">
+          <path pathLength="1" stroke-width="2.9" d="M7 47 Q14 29 39 12 C52 2 32 47 20 73 Q41 36 65 14 C75 3 53 51 49 64 Q68 31 89 17 C100 9 60 83 89 57 Q97 50 102 42 C96 38 84 55 88 59 Q93 63 104 41 Q97 64 109 54 L121 38 Q117 47 114 55 Q125 32 132 40 Q134 42 140 38 C139 43 132 63 141 54 L153 39 C145 64 159 58 165 40 Q167 34 164 37 Q161 45 174 42 C179 36 185 37 185 39 C179 34 165 55 173 56 Q178 56 187 38 C180 57 184 62 201 39 L196 54 C204 43 219 26 213 43 S218 60 245 34"/>
+          <path pathLength="1" stroke-width="1.8" d="M238 52 Q178 54 65 79 Q40 86 84 79 Q169 67 214 72"/>
+          </g>
+        </svg>
+      </footer>
       <button id="skip-type" class="skip-type" type="button">اقرأ الرسالة كاملة</button>
     </article>
   </div>
@@ -108,7 +125,7 @@ const sealedGift="U-9lFmPd1L-gCpx-uS3RsQ8uO5Qu3w94SdRJ5boxBKObSib6ioC1VwvFb54MKk
 function unbase64(s){
   return Uint8Array.from(atob(s.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0));
 }
-async function unlockGift(hash){
+let personal=false;async function unlockGift(hash){
   if(!/^#[A-Za-z0-9_-]{22}$/.test(hash))return null;
   try{
     const key=await crypto.subtle.importKey('raw',unbase64(hash.slice(1)),{name:'AES-GCM'},false,['decrypt']);
@@ -116,7 +133,7 @@ async function unlockGift(hash){
     const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.slice(0,12)},key,bytes.slice(12));
     const parsed=JSON.parse(new TextDecoder().decode(plain));
     if(typeof parsed.msg!=='string'||!parsed.msg.trim())return null;
-    return parsed;
+    personal=true;return parsed;
   }catch{return null}
 }
 const data=decodeGift(location.hash)||await unlockGift(location.hash);
@@ -146,9 +163,22 @@ async function runGift(gift){
   const dialog=$('letter-dialog'),paper=$('letter-text');
   let timer=0;
   let chunks=typeof Intl.Segmenter==='function'?[...new Intl.Segmenter(undefined,{granularity:'grapheme'}).segment(gift.msg)].map(x=>x.segment):Array.from(gift.msg);
-  function stopTyping(){clearTimeout(timer);paper.textContent=gift.msg;$('skip-type').hidden=true;}
+  const ending=$('goodnight')
+  const watcher=window.IntersectionObserver?new IntersectionObserver(rows=>{
+    if(rows.some(row=>row.isIntersecting)){ending.classList.add('signed');watcher.disconnect()}
+  },{threshold:.4}):null
+  function finishLetter(){
+    $('skip-type').hidden=true
+    if(!personal)return
+    ending.hidden=false
+    if(watcher)watcher.observe(ending.querySelector('svg'))
+    else ending.classList.add('signed')
+  }
+  function stopTyping(){clearTimeout(timer);paper.textContent=gift.msg;finishLetter();}
   function openLetter(){
     if(dialog.open)return;
+    watcher?.disconnect();ending.hidden=true;ending.classList.remove('signed')
+    paper.parentElement.scrollTop=0;
     clearTimeout(timer);$('surprise').hidden=true;paper.textContent='';$('skip-type').hidden=false;dialog.showModal();$('close-letter').focus();
     if(reduced){stopTyping();return}
     let i=0;
@@ -157,7 +187,7 @@ async function runGift(gift){
       if(!dialog.open)return;
       i=Math.min(chunks.length,Math.max(0,Math.floor((performance.now()-start)/30)));
       paper.textContent=chunks.slice(0,i).join('');
-      if(i<chunks.length)timer=setTimeout(tick,36);else $('skip-type').hidden=true;
+      if(i<chunks.length)timer=setTimeout(tick,36);else finishLetter();
     }
     timer=setTimeout(tick,1450);
   }
